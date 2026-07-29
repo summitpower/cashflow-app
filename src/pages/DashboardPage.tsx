@@ -530,10 +530,24 @@ export function DashboardPage() {
   const handleSync = useCallback(async () => {
     setIsSyncing(true);
     try {
+      // Call the Edge Function to pull fresh BC data into Supabase
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
+      const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+      const resp = await fetch(`${supabaseUrl}/functions/v1/bc-sync?forced=true`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${supabaseAnonKey}`,
+        },
+        body: JSON.stringify({ forced: true }),
+      });
+      const result = await resp.json();
+      if (!result.success) throw new Error(result.error ?? "Sync failed");
+      // Now reload from Supabase
       await loadData();
-      toast.success("Data refreshed from Supabase");
+      toast.success(`BC data synced — ${result.count ?? 0} entries updated`);
     } catch (e: any) {
-      toast.error(`Refresh error: ${e.message}`);
+      toast.error(`Sync error: ${e.message}`);
     } finally {
       setIsSyncing(false);
     }
