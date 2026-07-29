@@ -1,9 +1,7 @@
-import { useAuthActions } from "@convex-dev/auth/react";
-import { useQuery } from "convex/react";
 import { Banknote, CalendarDays, History, LayoutDashboard, ListPlus, LogOut, Moon, NotebookPen, Settings, Sun } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
-import { api } from "../../convex/_generated/api";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import {
   DropdownMenu,
@@ -46,7 +44,6 @@ function NavLink({
   isActive: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
-
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild isActive={isActive}>
@@ -61,7 +58,6 @@ function NavLink({
 
 function SidebarNav() {
   const location = useLocation();
-
   return (
     <SidebarContent>
       <SidebarGroup>
@@ -84,10 +80,12 @@ function SidebarNav() {
 }
 
 function SidebarUserMenu() {
-  const user = useQuery(api.auth.currentUser);
-  const { signOut } = useAuthActions();
+  const { user, signOut } = useAuth();
   const { theme, toggleTheme, switchable } = useTheme();
   const { setOpenMobile } = useSidebar();
+
+  const email = user?.email ?? "";
+  const initials = email.charAt(0).toUpperCase() || "U";
 
   return (
     <SidebarFooter className="border-t border-sidebar-border">
@@ -98,15 +96,15 @@ function SidebarUserMenu() {
               <SidebarMenuButton size="lg">
                 <Avatar className="size-8">
                   <AvatarFallback className="bg-primary text-primary-foreground text-sm font-medium">
-                    {user?.name?.charAt(0).toUpperCase() || "U"}
+                    {initials}
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex flex-col items-start text-left">
                   <span className="text-sm font-medium truncate">
-                    {user?.name || "User"}
+                    {user?.user_metadata?.name || email.split("@")[0]}
                   </span>
                   <span className="text-xs text-muted-foreground truncate">
-                    {user?.email}
+                    {email}
                   </span>
                 </div>
               </SidebarMenuButton>
@@ -150,7 +148,6 @@ function SidebarUserMenu() {
 
 function SidebarHeaderContent() {
   const { setOpenMobile } = useSidebar();
-
   return (
     <SidebarHeader className="border-b border-sidebar-border">
       <Link

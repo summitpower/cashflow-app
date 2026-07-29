@@ -1,5 +1,5 @@
-import { useQuery, useMutation, useAction } from "convex/react";
-import { api } from "../../convex/_generated/api";
+import * as db from "@/lib/supabase";
+import type { DbOpeningBalance, DbSyncState } from "@/lib/supabase";
 import type { CashflowEntry, DateOverride, ManualRecurringEntry } from "../lib/cashflow";
 import {
   CATEGORIES,
@@ -27,7 +27,7 @@ import {
   ResponsiveContainer,
   ReferenceLine,
 } from "recharts";
-import { useState, useMemo, useCallback, useRef } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import {
@@ -381,18 +381,28 @@ function EntryList({
 
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 export function DashboardPage() {
-  const rawEntries = useQuery(api.cashflow.getAllEntries);
-  const rawOverrides = useQuery(api.cashflow.getAllOverrides);
-  const syncState = useQuery(api.cashflow.getSyncState);
-  const latestBalance = useQuery(api.cashflow.getLatestBalance);
-  const rawManualRecurring = useQuery(api.cashflow.getAllManualRecurring);
+  const [entries, setEntries] = useState<CashflowEntry[]>([]);
+  const [overrides, setOverrides] = useState<DateOverride[]>([]);
+  const [manualRecurring, setManualRecurring] = useState<ManualRecurringEntry[]>([]);
+  const [syncState, setSyncState] = useState<DbSyncState | null>(null);
+  const [latestBalance, setLatestBalance] = useState<DbOpeningBalance | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const setDateOverride = useMutation(api.cashflow.setDateOverride);
-  const setAmountOverride = useMutation(api.cashflow.setAmountOverride);
-  const clearAllOverrides = useMutation(api.cashflow.clearAllOverrides);
-  const permanentlyDeleteEntry = useMutation(api.cashflow.permanentlyDeleteEntry);
-  const triggerSync = useAction(api.bcSync.triggerSync);
-  const manualSetOpeningBalance = useMutation(api.cashflow.manualSetOpeningBalance);
+  const loadData = useCallback(async () => {
+    const [cashflow, balance, recurring] = await Promise.all([
+      db.fetchCashflowData(),
+      db.getLatestBalance(),
+      db.getAllManualRecurring(),
+    ]);
+    setEntries(cashflow.entries);
+    setOverrides(cashflow.overrides);
+    setSyncState(cashflow.syncState);
+    setLatestBalance(balance);
+    setManualRecurring(recurring.map(db.toRecurring));
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { loadData(); }, [loadData]);
 
   const [viewMode, setViewMode] = useState<ViewMode>("day");
   const [isSyncing, setIsSyncing] = useState(false);
@@ -405,10 +415,6 @@ export function DashboardPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [editBalance, setEditBalance] = useState(false);
   const [balanceForm, setBalanceForm] = useState({ date: "", business: "", saver: "", debit: "" });
-
-  const entries = rawEntries ?? [];
-  const overrides = rawOverrides ?? [];
-  const manualRecurring = rawManualRecurring ?? [];
 
   // Apply overrides to get effective dates, and expand recurring manual entries
   const effectiveEntries = useMemo(() => {
@@ -486,7 +492,7 @@ export function DashboardPage() {
   // Opening balance = total of all 3 accounts (Business + Saver + Debit Card)
   const openingBalance = latestBalance?.total ?? 0;
   // Static accounts (Saver + Debit Card) excluded from closing balance — these don't move with daily cash flow
-  const staticAccounts = (latestBalance?.saverAccount ?? 0) + (latestBalance?.debitCard ?? 0);
+  const staticAccounts = (latestBalance?.saver_account ?? 0) + (latestBalance?.debit_card ?? 0);
   const runningBalances = useMemo(() => {
     let balance = openingBalance;
     // Run up to today with actuals
@@ -524,49 +530,45 @@ export function DashboardPage() {
   const handleSync = useCallback(async () => {
     setIsSyncing(true);
     try {
-      // forced=true means manual refresh — skips bank balance check
-      const result = await triggerSync({ forced: true });
-      if (result.skipped) {
-        toast.info("Bank balance not updated yet — showing last sync data");
-      } else if (result.success) {
-        toast.success(`Synced ${result.count} entries from Business Central`);
-      } else {
-        toast.error(`Sync failed: ${result.error}`);
-      }
+      await loadData();
+      toast.success("Data refreshed from Supabase");
     } catch (e: any) {
-      toast.error(`Sync error: ${e.message}`);
+      toast.error(`Refresh error: ${e.message}`);
     } finally {
       setIsSyncing(false);
     }
-  }, [triggerSync]);
+  }, [loadData]);
 
   const handleResetAllOverrides = useCallback(async () => {
     setIsResetting(true);
     try {
-      const count = await clearAllOverrides({});
-      toast.success(count > 0 ? `Reset ${count} override${count === 1 ? "" : "s"} — all dates & amounts back to BC values` : "No overrides to reset");
+      await db.clearAllOverrides();
+      await loadData();
+      toast.success("All overrides reset — dates & amounts back to BC values");
       setConfirmResetAll(false);
     } catch (e: any) {
       toast.error("Failed to reset overrides");
     } finally {
       setIsResetting(false);
     }
-  }, [clearAllOverrides]);
+  }, [loadData]);
 
   const handleMoveEntries = useCallback(async (moves: { entryKey: string; originalDate: string; newDate: string }[]) => {
     try {
       await Promise.all(moves.map(({ entryKey, originalDate, newDate }) =>
-        setDateOverride({ entryKey, originalDate, overrideDate: newDate })
+        db.setDateOverride({ entryKey, originalDate, overrideDate: newDate })
       ));
+      await loadData();
       toast.success(moves.length === 1 ? `Entry moved to ${moves[0].newDate}` : `${moves.length} entries moved to ${moves[0].newDate}`);
     } catch (e: any) {
       toast.error("Failed to move entries");
     }
-  }, [setDateOverride]);
+  }, [loadData]);
 
   const handleSaveEdit = useCallback(async (entry: CashflowEntry, amountOverride: number | undefined) => {
     try {
-      await setAmountOverride({ entryKey: entry.entryKey, originalDate: entry.expectedDate, amountOverride });
+      await db.setAmountOverride({ entryKey: entry.entryKey, originalDate: entry.expectedDate, amountOverride: amountOverride ?? null });
+      await loadData();
       if (amountOverride !== undefined) {
         toast.success(`Amount updated to ${fmtCurrency(amountOverride)}`);
       } else {
@@ -576,9 +578,9 @@ export function DashboardPage() {
     } catch (e: any) {
       toast.error("Failed to save edit");
     }
-  }, [setAmountOverride]);
+  }, [loadData]);
 
-  const lastSyncedAt = syncState?.lastSyncAt
+  const lastSyncedAt = syncState?.last_sync_at
     ? new Date(syncState.lastSyncAt).toLocaleString("en-AU", { timeZone: "Australia/Sydney", dateStyle: "short", timeStyle: "short" })
     : null;
 
@@ -608,7 +610,7 @@ export function DashboardPage() {
     { key: "quarter", label: "3 Month" },
   ];
 
-  const loading = rawEntries === undefined || rawOverrides === undefined;
+  // loading already defined above
 
   return (
     <TooltipProvider>
@@ -768,9 +770,9 @@ export function DashboardPage() {
             <div className="space-y-2">
               <div className="grid grid-cols-4 gap-3">
                 {[
-                  { label: "Business (001)", value: latestBalance.businessAccount, date: latestBalance.date },
-                  { label: "Online Saver (002)", value: latestBalance.saverAccount, date: latestBalance.date },
-                  { label: "Debit Card (003)", value: latestBalance.debitCard, date: latestBalance.date },
+                  { label: "Business (001)", value: latestBalance.business_account, date: latestBalance.date },
+                  { label: "Online Saver (002)", value: latestBalance.saver_account, date: latestBalance.date },
+                  { label: "Debit Card (003)", value: latestBalance.debit_card, date: latestBalance.date },
                   { label: "Total Balance", value: latestBalance.total, highlight: true },
                 ].map((kpi) => (
                   <div
@@ -795,9 +797,9 @@ export function DashboardPage() {
                   onClick={() => {
                     setBalanceForm({
                       date: latestBalance.date,
-                      business: String(latestBalance.businessAccount),
-                      saver: String(latestBalance.saverAccount),
-                      debit: String(latestBalance.debitCard),
+                      business: String(latestBalance.business_account),
+                      saver: String(latestBalance.saver_account),
+                      debit: String(latestBalance.debit_card),
                     });
                     setEditBalance(true);
                   }}
@@ -871,12 +873,13 @@ export function DashboardPage() {
                   style={{ backgroundColor: "#C8102E" }}
                   disabled={!balanceForm.date || !balanceForm.business}
                   onClick={async () => {
-                    await manualSetOpeningBalance({
+                    await db.manualSetOpeningBalance({
                       date: balanceForm.date,
                       businessAccount: parseFloat(balanceForm.business) || 0,
                       saverAccount: parseFloat(balanceForm.saver) || 0,
                       debitCard: parseFloat(balanceForm.debit) || 0,
                     });
+                    await loadData();
                     setEditBalance(false);
                     toast.success("Bank balances updated!");
                   }}
@@ -976,7 +979,7 @@ export function DashboardPage() {
                       expandedCell={expandedCell}
                       setExpandedCell={setExpandedCell}
                       onMoveEntries={setMoveTargets}
-                      onDeleteEntry={(key) => permanentlyDeleteEntry({ entryKey: key })}
+                      onDeleteEntry={async (key) => { await db.permanentlyDeleteEntry({ entryKey: key }); await loadData(); }}
                       onEditEntry={setEditTarget}
                     />
                   ))}
@@ -1008,7 +1011,7 @@ export function DashboardPage() {
                       expandedCell={expandedCell}
                       setExpandedCell={setExpandedCell}
                       onMoveEntries={setMoveTargets}
-                      onDeleteEntry={(key) => permanentlyDeleteEntry({ entryKey: key })}
+                      onDeleteEntry={async (key) => { await db.permanentlyDeleteEntry({ entryKey: key }); await loadData(); }}
                       onEditEntry={setEditTarget}
                     />
                   ))}

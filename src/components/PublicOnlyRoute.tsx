@@ -1,12 +1,6 @@
-import { useConvexAuth } from "convex/react";
 import { Navigate, Outlet } from "react-router-dom";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "./ui/card";
+import { useAuth } from "@/contexts/AuthContext";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Skeleton } from "./ui/skeleton";
 
 function AuthFormSkeleton() {
@@ -16,12 +10,8 @@ function AuthFormSkeleton() {
         <Skeleton className="h-9 w-32 mx-auto mb-8" />
         <Card>
           <CardHeader>
-            <CardTitle>
-              <Skeleton className="h-6 w-32" />
-            </CardTitle>
-            <CardDescription>
-              <Skeleton className="h-4 w-48" />
-            </CardDescription>
+            <CardTitle><Skeleton className="h-6 w-32" /></CardTitle>
+            <CardDescription><Skeleton className="h-4 w-48" /></CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
@@ -42,15 +32,10 @@ function AuthFormSkeleton() {
 }
 
 export function PublicOnlyRoute() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isAuthenticated, isLoading } = useAuth();
 
-  if (isLoading) {
-    return <AuthFormSkeleton />;
-  }
-
-  if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
-  }
+  if (isLoading) return <AuthFormSkeleton />;
+  if (isAuthenticated) return <Navigate to="/dashboard" replace />;
 
   return <Outlet />;
 }

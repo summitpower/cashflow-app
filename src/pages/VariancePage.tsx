@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useCallback, useEffect } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -13,6 +13,8 @@ import {
   Minus,
 } from "lucide-react";
 import { useState, useMemo } from "react";
+import * as db from "@/lib/supabase";
+import type { DbOpeningBalance } from "@/lib/supabase";
 import {
   effectiveDate,
   effectiveAmount,
@@ -22,7 +24,7 @@ import {
   type ManualRecurringEntry,
 } from "@/lib/cashflow";
 import { toast } from "sonner";
-import { api } from "../../convex/_generated/api";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -258,16 +260,33 @@ function emptyDialog(type: "weekly" | "monthly"): ForecastDialogState {
 
 export function VariancePage() {
   const today = todayAEST();
-  const weeklyForecasts = useQuery(api.cashflow.getVarianceForecastsByType, { type: "weekly" }) ?? [];
-  const monthlyForecasts = useQuery(api.cashflow.getVarianceForecastsByType, { type: "monthly" }) ?? [];
-  const allBalances = useQuery(api.cashflow.getAllOpeningBalances) ?? [];
-  const upsertForecast = useMutation(api.cashflow.upsertVarianceForecast);
-  const deleteForecast = useMutation(api.cashflow.deleteVarianceForecast);
+  const [weeklyForecasts, setWeeklyForecasts] = useState<ReturnType<typeof db.toVarianceForecast>[]>([]);
+  const [monthlyForecasts, setMonthlyForecasts] = useState<ReturnType<typeof db.toVarianceForecast>[]>([]);
+  const [allBalances, setAllBalances] = useState<DbOpeningBalance[]>([]);
+  const [allEntries, setAllEntries] = useState<CashflowEntry[]>([]);
+  const [allOverrides, setAllOverrides] = useState<DateOverride[]>([]);
+  const [allManualRecurring, setAllManualRecurring] = useState<ManualRecurringEntry[]>([]);
+  const [latestBalance, setLatestBalance] = useState<DbOpeningBalance | null | undefined>(undefined);
 
-  const allEntries = useQuery(api.cashflow.getAllEntries) ?? [];
-  const allOverrides = useQuery(api.cashflow.getAllOverrides) ?? [];
-  const allManualRecurring = useQuery(api.cashflow.getAllManualRecurring) ?? [];
-  const latestBalance = useQuery(api.cashflow.getLatestBalance);
+  const loadAll = useCallback(async () => {
+    const [weekly, monthly, balances, cashflow, recurring, latest] = await Promise.all([
+      db.getVarianceForecastsByType("weekly"),
+      db.getVarianceForecastsByType("monthly"),
+      db.getAllOpeningBalances(),
+      db.fetchCashflowData(),
+      db.getAllManualRecurring(),
+      db.getLatestBalance(),
+    ]);
+    setWeeklyForecasts(weekly.map(db.toVarianceForecast));
+    setMonthlyForecasts(monthly.map(db.toVarianceForecast));
+    setAllBalances(balances);
+    setAllEntries(cashflow.entries);
+    setAllOverrides(cashflow.overrides);
+    setAllManualRecurring(recurring.map(db.toRecurring));
+    setLatestBalance(latest);
+  }, []);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
 
   const [dialog, setDialog] = useState<ForecastDialogState>(emptyDialog("weekly"));
   const [saving, setSaving] = useState(false);
@@ -368,7 +387,7 @@ export function VariancePage() {
     }
     setSaving(true);
     try {
-      await upsertForecast({
+      await db.upsertVarianceForecast({
         type: dialog.type,
         periodKey: dialog.periodKey,
         startDate: dialog.startDate,
@@ -376,6 +395,7 @@ export function VariancePage() {
         predictedBalance: amount,
         note: dialog.note || undefined,
       });
+      await loadAll();
       toast.success(dialog.isEdit ? "Forecast updated." : "Forecast saved.");
       setDialog(d => ({ ...d, open: false }));
     } catch (err) {
@@ -390,7 +410,8 @@ export function VariancePage() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await deleteForecast({ id: deleteTarget.id as any });
+      await db.deleteVarianceForecast(deleteTarget.id);
+      await loadAll();
       toast.success("Prediction deleted.");
     } catch (err) {
       toast.error("Failed to delete prediction.");
@@ -533,7 +554,7 @@ export function VariancePage() {
                   </thead>
                   <tbody>
                     {displayedWeekly.map(row => (
-                      <tr key={row._id} className={`border-b last:border-0 hover:bg-muted/30 ${row.periodKey === currentWeek.periodKey ? "bg-blue-50/50 dark:bg-blue-950/10" : ""}`}>
+                      <tr key={row.id} className={`border-b last:border-0 hover:bg-muted/30 ${row.periodKey === currentWeek.periodKey ? "bg-blue-50/50 dark:bg-blue-950/10" : ""}`}>
                         <td className="px-4 py-2.5 font-medium">
                           {formatPeriodLabel("weekly", row.periodKey)}
                           {row.periodKey === currentWeek.periodKey && (
@@ -589,7 +610,7 @@ export function VariancePage() {
                               variant="ghost"
                               size="sm"
                               className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600"
-                              onClick={() => setDeleteTarget({ id: row._id, label: formatPeriodLabel("weekly", row.periodKey) })}
+                              onClick={() => setDeleteTarget({ id: row.id, label: formatPeriodLabel("weekly", row.periodKey) })}
                             >
                               <Trash2 className="size-3" />
                             </Button>
@@ -691,7 +712,7 @@ export function VariancePage() {
                   </thead>
                   <tbody>
                     {displayedMonthly.map(row => (
-                      <tr key={row._id} className={`border-b last:border-0 hover:bg-muted/30 ${row.periodKey === currentMonth.periodKey ? "bg-blue-50/50 dark:bg-blue-950/10" : ""}`}>
+                      <tr key={row.id} className={`border-b last:border-0 hover:bg-muted/30 ${row.periodKey === currentMonth.periodKey ? "bg-blue-50/50 dark:bg-blue-950/10" : ""}`}>
                         <td className="px-4 py-2.5 font-medium">
                           {formatPeriodLabel("monthly", row.periodKey)}
                           {row.periodKey === currentMonth.periodKey && (
@@ -745,7 +766,7 @@ export function VariancePage() {
                               variant="ghost"
                               size="sm"
                               className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600"
-                              onClick={() => setDeleteTarget({ id: row._id, label: formatPeriodLabel("monthly", row.periodKey) })}
+                              onClick={() => setDeleteTarget({ id: row.id, label: formatPeriodLabel("monthly", row.periodKey) })}
                             >
                               <Trash2 className="size-3" />
                             </Button>

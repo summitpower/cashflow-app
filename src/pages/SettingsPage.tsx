@@ -1,8 +1,8 @@
-import { useAuthActions } from "@convex-dev/auth/react";
-import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, Loader2, Moon, Palette, Sun, User } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/contexts/AuthContext";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,13 +18,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useTheme } from "@/contexts/ThemeContext";
-import { api } from "../../convex/_generated/api";
 
 export function SettingsPage() {
-  const user = useQuery(api.auth.currentUser);
+  const { user, signOut } = useAuth();
   const { theme, toggleTheme, switchable } = useTheme();
-  const { signIn, signOut } = useAuthActions();
-  const deleteAccount = useMutation(api.users.deleteAccount);
   const navigate = useNavigate();
 
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
@@ -32,63 +29,37 @@ export function SettingsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [passwordStep, setPasswordStep] = useState<"request" | "verify">(
-    "request",
-  );
 
-  const handleRequestPasswordReset = async (e: React.FormEvent) => {
+  const email = user?.email ?? "";
+  const displayName = user?.user_metadata?.name || email.split("@")[0] || "User";
+  const initials = displayName.charAt(0).toUpperCase();
+
+  const handleChangePassword = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
     setLoading(true);
-
-    const formData = new FormData();
-    formData.append("email", user?.email || "");
-    formData.append("flow", "reset");
-
-    try {
-      await signIn("password", formData);
-      setPasswordStep("verify");
-    } catch {
-      setError("Could not send reset code. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResetPassword = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
-
     const formData = new FormData(e.currentTarget);
-    formData.append("email", user?.email || "");
-    formData.append("flow", "reset-verification");
-
-    try {
-      await signIn("password", formData);
+    const newPassword = formData.get("newPassword") as string;
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      setError(error.message);
+    } else {
       setSuccess("Password changed successfully!");
       setTimeout(() => {
         setChangePasswordOpen(false);
-        setPasswordStep("request");
         setSuccess("");
       }, 1500);
-    } catch {
-      setError("Invalid code or password. Please try again.");
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   const handleDeleteAccount = async () => {
     setLoading(true);
-    setError("");
-
     try {
-      await deleteAccount();
       await signOut();
       navigate("/");
     } catch {
-      setError("Could not delete account. Please try again.");
+      setError("Could not sign out. Please try again.");
       setLoading(false);
     }
   };
@@ -96,10 +67,8 @@ export function SettingsPage() {
   return (
     <div className="space-y-8 max-w-2xl mx-auto">
       <div>
-        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-          Settings
-        </h1>
-        <p className="text-muted-foreground mt-1">Page subtitle goes here</p>
+        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Settings</h1>
+        <p className="text-muted-foreground mt-1">Manage your account and preferences</p>
       </div>
 
       <Card className="overflow-hidden">
@@ -108,14 +77,12 @@ export function SettingsPage() {
           <div className="flex items-end gap-4">
             <Avatar className="size-16 border-4 border-background shadow-lg">
               <AvatarFallback className="text-xl bg-primary text-primary-foreground">
-                {user?.name?.charAt(0).toUpperCase() || (
-                  <User className="size-6" />
-                )}
+                {initials || <User className="size-6" />}
               </AvatarFallback>
             </Avatar>
             <div className="pb-1">
-              <p className="font-semibold">{user?.name || "User"}</p>
-              <p className="text-sm text-muted-foreground">{user?.email}</p>
+              <p className="font-semibold">{displayName}</p>
+              <p className="text-sm text-muted-foreground">{email}</p>
             </div>
           </div>
         </CardContent>
@@ -140,19 +107,11 @@ export function SettingsPage() {
                   )}
                 </div>
                 <div>
-                  <Label htmlFor="dark-mode" className="font-medium">
-                    Dark mode
-                  </Label>
-                  <p className="text-sm text-muted-foreground">
-                    Toggle description goes here
-                  </p>
+                  <Label htmlFor="dark-mode" className="font-medium">Dark mode</Label>
+                  <p className="text-sm text-muted-foreground">Toggle between light and dark</p>
                 </div>
               </div>
-              <Switch
-                id="dark-mode"
-                checked={theme === "dark"}
-                onCheckedChange={toggleTheme}
-              />
+              <Switch id="dark-mode" checked={theme === "dark"} onCheckedChange={toggleTheme} />
             </div>
           ) : (
             <p className="text-sm text-muted-foreground px-4 py-2">
@@ -171,14 +130,12 @@ export function SettingsPage() {
         </CardHeader>
         <CardContent className="space-y-1">
           <button
-            onClick={() => setChangePasswordOpen(true)}
+            onClick={() => { setChangePasswordOpen(true); setError(""); setSuccess(""); }}
             className="w-full flex items-center justify-between rounded-lg border p-4 transition-colors hover:bg-muted/50 text-left"
           >
             <div>
               <p className="font-medium text-sm">Change password</p>
-              <p className="text-sm text-muted-foreground">
-                Update your password
-              </p>
+              <p className="text-sm text-muted-foreground">Update your password</p>
             </div>
             <ChevronRight className="size-4 text-muted-foreground" />
           </button>
@@ -187,147 +144,51 @@ export function SettingsPage() {
             className="w-full flex items-center justify-between rounded-lg border border-destructive/20 p-4 transition-colors hover:bg-destructive/5 text-left"
           >
             <div>
-              <p className="font-medium text-sm text-destructive">
-                Delete account
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Permanently delete your account
-              </p>
+              <p className="font-medium text-sm text-destructive">Sign out</p>
+              <p className="text-sm text-muted-foreground">Sign out of your account</p>
             </div>
             <ChevronRight className="size-4 text-destructive" />
           </button>
         </CardContent>
       </Card>
 
+      {/* Change Password Dialog */}
       <Dialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Change Password</DialogTitle>
-            <DialogDescription>
-              {passwordStep === "request"
-                ? "We'll send a verification code to your email."
-                : "Enter the code from your email and your new password."}
-            </DialogDescription>
+            <DialogTitle>Change password</DialogTitle>
+            <DialogDescription>Enter your new password below.</DialogDescription>
           </DialogHeader>
-
-          {passwordStep === "request" ? (
-            <form onSubmit={handleRequestPasswordReset}>
-              <div className="py-4">
-                <p className="text-sm text-muted-foreground">
-                  A reset code will be sent to:{" "}
-                  <span className="font-medium text-foreground">
-                    {user?.email}
-                  </span>
-                </p>
-              </div>
-              {error && (
-                <p className="text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2 mb-4">
-                  {error}
-                </p>
-              )}
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setChangePasswordOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={loading}>
-                  {loading && <Loader2 className="size-4 animate-spin" />}
-                  Send Code
-                </Button>
-              </DialogFooter>
-            </form>
-          ) : (
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="code">Verification Code</Label>
-                <Input
-                  id="code"
-                  name="code"
-                  type="text"
-                  placeholder="Enter code from email"
-                  autoComplete="one-time-code"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="newPassword">New Password</Label>
-                <Input
-                  id="newPassword"
-                  name="newPassword"
-                  type="password"
-                  placeholder="••••••••"
-                  minLength={6}
-                  autoComplete="new-password"
-                  required
-                />
-              </div>
-              {error && (
-                <p className="text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2">
-                  {error}
-                </p>
-              )}
-              {success && (
-                <p className="text-sm text-success bg-success/10 rounded-lg px-3 py-2">
-                  {success}
-                </p>
-              )}
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setPasswordStep("request");
-                    setError("");
-                  }}
-                >
-                  Back
-                </Button>
-                <Button type="submit" disabled={loading}>
-                  {loading && <Loader2 className="size-4 animate-spin" />}
-                  Change Password
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
+          <form onSubmit={handleChangePassword} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="newPassword">New password</Label>
+              <Input id="newPassword" name="newPassword" type="password" minLength={8} required />
+            </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            {success && <p className="text-sm text-green-600">{success}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setChangePasswordOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={loading}>
+                {loading ? <Loader2 className="animate-spin" /> : "Change password"}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
+      {/* Sign Out Confirmation */}
       <Dialog open={deleteAccountOpen} onOpenChange={setDeleteAccountOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete Account</DialogTitle>
-            <DialogDescription>
-              This action cannot be undone. This will permanently delete your
-              account and remove all your data.
-            </DialogDescription>
+            <DialogTitle>Sign out</DialogTitle>
+            <DialogDescription>Are you sure you want to sign out?</DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <p className="text-sm text-muted-foreground">
-              Are you sure you want to delete your account?
-            </p>
-          </div>
-          {error && (
-            <p className="text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2">
-              {error}
-            </p>
-          )}
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setDeleteAccountOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteAccount}
-              disabled={loading}
-            >
-              {loading && <Loader2 className="size-4 animate-spin" />}
-              Delete Account
+            <Button variant="outline" onClick={() => setDeleteAccountOpen(false)}>Cancel</Button>
+            <Button variant="destructive" onClick={handleDeleteAccount} disabled={loading}>
+              {loading ? <Loader2 className="animate-spin" /> : "Sign out"}
             </Button>
           </DialogFooter>
         </DialogContent>

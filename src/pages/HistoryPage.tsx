@@ -1,8 +1,6 @@
-import { useMutation, useQuery } from "convex/react";
 import { Camera, GitCompare, Trash2, TrendingDown, TrendingUp } from "lucide-react";
-import { useState } from "react";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
+import { useCallback, useEffect, useState } from "react";
+import * as db from "@/lib/supabase";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,14 +37,14 @@ function fmtDate(ts: number) {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SnapshotMeta {
-  _id: Id<"snapshots">;
+  id: string;
   label: string;
   trigger: "sync" | "manual";
-  createdAt: number;
-  entryCount: number;
-  totalInflow: number;
-  totalOutflow: number;
-  openingBalance?: number;
+  created_at: number;
+  entry_count: number;
+  total_inflow: number;
+  total_outflow: number;
+  opening_balance?: number | null;
 }
 
 interface SnapshotEntry {
@@ -126,8 +124,12 @@ function CompareDialog({
   afterId: Id<"snapshots">;
   onClose: () => void;
 }) {
-  const before = useQuery(api.cashflow.getSnapshot, { id: beforeId }) as SnapshotFull | null | undefined;
-  const after = useQuery(api.cashflow.getSnapshot, { id: afterId }) as SnapshotFull | null | undefined;
+  const [before, setBefore] = useState<SnapshotFull | null | undefined>(undefined);
+  const [after, setAfter] = useState<SnapshotFull | null | undefined>(undefined);
+  useEffect(() => {
+    db.getSnapshot(beforeId).then(s => setBefore(s as SnapshotFull | null));
+    db.getSnapshot(afterId).then(s => setAfter(s as SnapshotFull | null));
+  }, [beforeId, afterId]);
   const [showUnchanged, setShowUnchanged] = useState(false);
 
   if (!before || !after) {
@@ -147,10 +149,10 @@ function CompareDialog({
   const unchanged = after.entries.length - added - changed;
 
   // Net inflow change
-  const inflowBefore = before.totalInflow;
-  const inflowAfter = after.totalInflow;
-  const outflowBefore = before.totalOutflow;
-  const outflowAfter = after.totalOutflow;
+  const inflowBefore = before.total_inflow;
+  const inflowAfter = after.total_inflow;
+  const outflowBefore = before.total_outflow;
+  const outflowAfter = after.total_outflow;
 
   return (
     <Dialog open onOpenChange={onClose}>
@@ -337,15 +339,15 @@ function SnapshotRow({
           </Badge>
         </div>
         <div className="text-xs text-muted-foreground mt-0.5">
-          {fmtDate(snap.createdAt)} · {snap.entryCount} entries
-          {snap.openingBalance !== undefined && ` · Balance: ${fmtCurrency(snap.openingBalance)}`}
+          {fmtDate(snap.created_at)} · {snap.entry_count} entries
+          {snap.opening_balance !== undefined && ` · Balance: ${fmtCurrency(snap.opening_balance)}`}
         </div>
       </div>
 
       {/* Totals */}
       <div className="hidden sm:flex flex-col items-end gap-0.5 shrink-0">
-        <div className="text-xs text-emerald-600 font-medium">{fmtCurrency(snap.totalInflow)} in</div>
-        <div className="text-xs text-red-500 font-medium">{fmtCurrency(Math.abs(snap.totalOutflow))} out</div>
+        <div className="text-xs text-emerald-600 font-medium">{fmtCurrency(snap.total_inflow)} in</div>
+        <div className="text-xs text-red-500 font-medium">{fmtCurrency(Math.abs(snap.total_outflow))} out</div>
       </div>
 
       {/* Delete */}
@@ -362,15 +364,19 @@ function SnapshotRow({
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export function HistoryPage() {
-  const snapshots = useQuery(api.cashflow.listSnapshots) as SnapshotMeta[] | undefined;
-  const saveManualSnapshot = useMutation(api.cashflow.saveManualSnapshot);
-  const deleteSnapshot = useMutation(api.cashflow.deleteSnapshot);
-
-  const [selected, setSelected] = useState<Id<"snapshots">[]>([]);
-  const [comparing, setComparing] = useState<{ before: Id<"snapshots">; after: Id<"snapshots"> } | null>(null);
+  const [snapshots, setSnapshots] = useState<SnapshotMeta[] | undefined>(undefined);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [comparing, setComparing] = useState<{ before: string; after: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const handleToggle = (id: Id<"snapshots">) => {
+  const loadSnapshots = useCallback(async () => {
+    const data = await db.listSnapshots();
+    setSnapshots(data as SnapshotMeta[]);
+  }, []);
+
+  useEffect(() => { loadSnapshots(); }, [loadSnapshots]);
+
+  const handleToggle = (id: string) => {
     setSelected((prev) => {
       if (prev.includes(id)) return prev.filter((s) => s !== id);
       if (prev.length >= 2) return [prev[1], id]; // slide window
@@ -381,7 +387,16 @@ export function HistoryPage() {
   const handleSaveSnapshot = async () => {
     setSaving(true);
     try {
-      await saveManualSnapshot({});
+      const [cashflow, balance] = await Promise.all([db.fetchCashflowData(), db.getLatestBalance()]);
+      await db.saveSnapshot({
+        label: `Manual – ${new Date().toLocaleDateString("en-AU")}`,
+        trigger: "manual",
+        entries: (await db.getAllEntries()),
+        overrides: cashflow.overrides.map(o => ({ id: o._id, entry_key: o.entryKey, original_date: o.originalDate, override_date: o.overrideDate, amount_override: o.amountOverride ?? null, note: o.note ?? null, overridden_at: Date.now(), overridden_by: null, created_at: Date.now() })),
+        deletedKeys: cashflow.deletedKeys,
+        openingBalance: balance?.total ?? null,
+      });
+      await loadSnapshots();
       toast.success("Snapshot saved!");
     } catch (err) {
       toast.error("Failed to save snapshot");
@@ -390,19 +405,20 @@ export function HistoryPage() {
     }
   };
 
-  const handleDelete = async (id: Id<"snapshots">) => {
-    await deleteSnapshot({ id });
+  const handleDelete = async (id: string) => {
+    await db.deleteSnapshot(id);
     setSelected((prev) => prev.filter((s) => s !== id));
+    await loadSnapshots();
     toast.success("Snapshot deleted");
   };
 
   const handleCompare = () => {
     if (selected.length !== 2) return;
     // Determine which is earlier/later by createdAt
-    const snap0 = snapshots?.find((s) => s._id === selected[0]);
-    const snap1 = snapshots?.find((s) => s._id === selected[1]);
+    const snap0 = snapshots?.find((s) => s.id === selected[0]);
+    const snap1 = snapshots?.find((s) => s.id === selected[1]);
     if (!snap0 || !snap1) return;
-    const [older, newer] = snap0.createdAt < snap1.createdAt ? [snap0, snap1] : [snap1, snap0];
+    const [older, newer] = snap0.created_at < snap1.created_at ? [snap0, snap1] : [snap1, snap0];
     setComparing({ before: older._id, after: newer._id });
   };
 
@@ -461,12 +477,12 @@ export function HistoryPage() {
       <div className="space-y-2">
         {snapshots?.map((snap) => (
           <SnapshotRow
-            key={snap._id}
+            key={snap.id}
             snap={snap}
-            isSelected={selected.includes(snap._id)}
-            selectedCount={selected.indexOf(snap._id) + 1}
-            onToggle={() => handleToggle(snap._id)}
-            onDelete={() => handleDelete(snap._id)}
+            isSelected={selected.includes(snap.id)}
+            selectedCount={selected.indexOf(snap.id) + 1}
+            onToggle={() => handleToggle(snap.id)}
+            onDelete={() => handleDelete(snap.id)}
           />
         ))}
       </div>
