@@ -120,8 +120,8 @@ function CompareDialog({
   afterId,
   onClose,
 }: {
-  beforeId: Id<"snapshots">;
-  afterId: Id<"snapshots">;
+  beforeId: string;
+  afterId: string;
   onClose: () => void;
 }) {
   const [before, setBefore] = useState<SnapshotFull | null | undefined>(undefined);
@@ -340,7 +340,7 @@ function SnapshotRow({
         </div>
         <div className="text-xs text-muted-foreground mt-0.5">
           {fmtDate(snap.created_at)} · {snap.entry_count} entries
-          {snap.opening_balance !== undefined && ` · Balance: ${fmtCurrency(snap.opening_balance)}`}
+          {snap.opening_balance != null && ` · Balance: ${fmtCurrency(snap.opening_balance)}`}
         </div>
       </div>
 
@@ -419,7 +419,7 @@ export function HistoryPage() {
     const snap1 = snapshots?.find((s) => s.id === selected[1]);
     if (!snap0 || !snap1) return;
     const [older, newer] = snap0.created_at < snap1.created_at ? [snap0, snap1] : [snap1, snap0];
-    setComparing({ before: older._id, after: newer._id });
+    setComparing({ before: older.id, after: newer.id });
   };
 
   return (

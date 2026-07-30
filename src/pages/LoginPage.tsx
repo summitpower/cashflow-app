@@ -1,5 +1,4 @@
 import { SignIn } from "@/components/SignIn";
-import { TestUserLoginSection } from "@/components/TestUserLoginSection";
 
 const SP_RED = "#C8102E";
 
@@ -25,7 +24,6 @@ export function LoginPage() {
           </p>
         </div>
 
-        <TestUserLoginSection />
         <SignIn />
 
         <p className="text-center text-xs text-muted-foreground">

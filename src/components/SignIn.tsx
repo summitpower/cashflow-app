@@ -74,7 +74,7 @@ export function SignIn() {
     );
   }
 
-  if (step !== "signIn" && step.type === "forgot") {
+  if (step.type === "forgot") {
     return (
       <Card variant="elevated">
         <CardContent className="pt-6">

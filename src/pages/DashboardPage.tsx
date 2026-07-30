@@ -595,7 +595,7 @@ export function DashboardPage() {
   }, [loadData]);
 
   const lastSyncedAt = syncState?.last_sync_at
-    ? new Date(syncState.lastSyncAt).toLocaleString("en-AU", { timeZone: "Australia/Sydney", dateStyle: "short", timeStyle: "short" })
+    ? new Date(syncState.last_sync_at).toLocaleString("en-AU", { timeZone: "Australia/Sydney", dateStyle: "short", timeStyle: "short" })
     : null;
 
   // ── Search ──────────────────────────────────────────────────────────────────

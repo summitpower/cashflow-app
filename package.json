@@ -1,5 +1,5 @@
 {
-  "name": "convex-vite-starter",
+  "name": "cashflow-app",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -10,17 +10,7 @@
     "check": "biome check .",
     "format": "biome check --write .",
     "lint": "biome lint .",
-    "typecheck": "tsc --noEmit",
-    "sync": "bunx convex dev --once",
-    "sync:build": "bunx convex dev --once && bun run build",
-    "logs": "bunx convex logs",
-    "logs:fetch": "bun run --bun scripts/logs.ts",
-    "test": "bun run --bun scripts/test.ts",
-    "test:auth": "bun run --bun scripts/auth.ts",
-    "test:demo": "bun run --bun scripts/demo-test.ts",
-    "screenshot": "bun run --bun scripts/screenshot.ts",
-    "env:get": "bunx convex env get",
-    "env:list": "bunx convex env list"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

@@ -592,10 +592,8 @@ export function toRecurring(r: DbManualRecurringEntry): ManualRecurringEntry {
     category: r.category as ManualRecurringEntry["category"],
     amountIncGst: Number(r.amount_inc_gst),
     startDate: r.start_date,
-    recurrence: r.recurrence,
+    recurrence: r.recurrence as ManualRecurringEntry["recurrence"],
     endDate: r.end_date ?? undefined,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
   };
 }
 

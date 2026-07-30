@@ -369,7 +369,7 @@ export function VariancePage() {
   function openEdit(forecast: typeof weeklyForecasts[number]) {
     setDialog({
       open: true,
-      type: forecast.type,
+      type: forecast.type as "weekly" | "monthly",
       periodKey: forecast.periodKey,
       startDate: forecast.startDate,
       endDate: forecast.endDate,

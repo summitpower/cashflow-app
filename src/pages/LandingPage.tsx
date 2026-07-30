@@ -1,11 +1,11 @@
-import { useConvexAuth } from "convex/react";
 import { Navigate, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/contexts/AuthContext";
 
 const SP_RED = "#C8102E";
 
 export function LandingPage() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isAuthenticated, isLoading } = useAuth();
 
   if (!isLoading && isAuthenticated) {
     return <Navigate to="/dashboard" replace />;
