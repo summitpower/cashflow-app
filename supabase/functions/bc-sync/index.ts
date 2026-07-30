@@ -296,7 +296,7 @@ async function runSync(supabase: any, forced: boolean) {
 
   // ── 9. Replace all entries in Supabase ───────────────────────────────────
   const syncedAt = now;
-  const rows = entries.map((e) => ({ ...e, synced_at: syncedAt, created_at: syncedAt }));
+  const rows = entries.map((e) => ({ id: crypto.randomUUID(), ...e, synced_at: syncedAt, created_at: syncedAt }));
 
   // Delete existing, then insert new (matches Convex replaceAllEntries behaviour)
   const { error: delError } = await supabase.from("cashflow_entries").delete().neq("id", "00000000-0000-0000-0000-000000000000");
