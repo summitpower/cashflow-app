@@ -85,8 +85,23 @@ async function bcGetAll(token: string, url: string): Promise<any[]> {
   return all;
 }
 
+// ── CORS ─────────────────────────────────────────────────────────────────────
+// The frontend (browser) calls this function directly via fetch(), so it needs
+// CORS headers on every response, plus a handled OPTIONS preflight — without
+// this the browser reports a generic "failed to fetch" even though the
+// function itself runs fine (curl/server-to-server calls don't hit CORS).
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+
 // ── Main handler ─────────────────────────────────────────────────────────────
 Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
   // Support both GET (cron) and POST (manual refresh from frontend)
   const url = new URL(req.url);
   const forced = url.searchParams.get("forced") === "true" ||
@@ -100,12 +115,12 @@ Deno.serve(async (req) => {
   try {
     const result = await runSync(supabase, forced);
     return new Response(JSON.stringify(result), {
-      headers: { "Content-Type": "application/json" },
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: result.success ? 200 : 500,
     });
   } catch (err: any) {
     return new Response(JSON.stringify({ success: false, error: err?.message ?? String(err) }), {
-      headers: { "Content-Type": "application/json" },
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 500,
     });
   }
