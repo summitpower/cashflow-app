@@ -26,8 +26,8 @@ Set these in **Supabase Dashboard → Settings → Edge Functions → Secrets**:
 | Variable | Value |
 |---|---|
 | `BC_TENANT_ID` | `2b7ab2d6-a638-487f-8439-d82d021bd045` |
-| `BC_CLIENT_ID` | `b143934d-3ff6-4504-b59e-9de6f88de746` |
-| `BC_CLIENT_SECRET` | (from Viktor — ask if needed) |
+| `BC_CLIENT_ID` | `b876e014-9d8d-4548-a870-5587d88141eb` (dedicated cashflow-app registration — do NOT reuse the shared bc_native.json client used by sp-reporting, it's a different app registration and its secret won't validate against this ID) |
+| `BC_CLIENT_SECRET` | The **Value** column of a secret created under app registration `b876e014-9d8d-4548-a870-5587d88141eb` (Azure AD → App registrations → this app → Certificates & secrets → + New client secret). Copy immediately — shown once only. |
 | `BC_COMPANY_ID` | `b422f149-9126-ed11-97e8-00224891ea2a` |
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically.
