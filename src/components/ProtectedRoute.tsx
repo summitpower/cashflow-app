@@ -63,11 +63,84 @@ function AppSkeleton() {
   );
 }
 
+function PendingApproval({
+  status,
+  error,
+  onRetry,
+  onSignOut,
+  email,
+}: {
+  status: string;
+  error: string | null;
+  onRetry: () => void;
+  onSignOut: () => void;
+  email?: string | null;
+}) {
+  const revoked = status === "revoked";
+  return (
+    <div className="min-h-screen flex items-center justify-center p-6">
+      <div className="w-full max-w-md space-y-4 rounded-xl border bg-card p-6 text-center">
+        <h1 className="text-xl font-semibold">
+          {revoked ? "Access revoked" : "Waiting for approval"}
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          {revoked
+            ? "Your access to the Summit Power cash flow dashboard has been removed."
+            : "Your account is confirmed but not yet approved. Sophie Gratton must approve access before any cash flow data is visible."}
+          {email ? ` (${email})` : ""}
+        </p>
+        {error && (
+          <p className="text-sm text-destructive">
+            Could not verify your access status: {error}
+          </p>
+        )}
+        <div className="flex justify-center gap-2">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="rounded-md border px-3 py-2 text-sm hover:bg-accent"
+          >
+            Check again
+          </button>
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="rounded-md border px-3 py-2 text-sm hover:bg-accent"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ProtectedRoute() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const {
+    isAuthenticated,
+    isApproved,
+    approvalStatus,
+    approvalError,
+    isLoading,
+    refreshApproval,
+    signOut,
+    user,
+  } = useAuth();
 
   if (isLoading) return <AppSkeleton />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
+  // Authenticated but not approved: render nothing that queries cashflow data.
+  if (!isApproved) {
+    return (
+      <PendingApproval
+        status={approvalStatus}
+        error={approvalError}
+        email={user?.email}
+        onRetry={() => void refreshApproval()}
+        onSignOut={() => void signOut()}
+      />
+    );
+  }
 
   return <Outlet />;
 }

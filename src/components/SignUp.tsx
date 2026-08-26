@@ -25,11 +25,22 @@ export function SignUp() {
               const formData = new FormData(e.currentTarget);
               const email = formData.get("email") as string;
               const password = formData.get("password") as string;
-              const { error } = await supabase.auth.signUp({ email, password });
+              const { data, error } = await supabase.auth.signUp({
+                email,
+                password,
+              });
               if (error) {
                 setError(error.message);
                 setLoading(false);
+              } else if (!data.user) {
+                setError(
+                  "This email could not be registered. Please contact Sophie for an invitation.",
+                );
+                setLoading(false);
               } else {
+                // Email confirmation is enabled, so no authenticated session
+                // should be present until the link is confirmed. The database
+                // approval gate is still required before protected access.
                 setStep({ email });
                 setLoading(false);
               }
@@ -62,7 +73,11 @@ export function SignUp() {
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" className="w-full h-11" disabled={loading}>
-              {loading ? <Loader2 className="animate-spin" /> : "Create account"}
+              {loading ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                "Create account"
+              )}
             </Button>
           </form>
         </CardContent>
@@ -76,7 +91,8 @@ export function SignUp() {
         <div className="space-y-1">
           <p className="font-medium">Check your email</p>
           <p className="text-sm text-muted-foreground">
-            We sent a confirmation link to <strong>{step.email}</strong>. Click it to activate your account.
+            We sent a confirmation link to <strong>{step.email}</strong>. Click
+            it, then wait for Sophie to approve your access.
           </p>
         </div>
         <button

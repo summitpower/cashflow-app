@@ -16,7 +16,7 @@ USD amounts are converted to AUD at 0.70.
 
 ## Trigger modes
 
-- **Scheduled (cron):** Supabase runs this daily at 8:30am AEST. If today's bank balance hasn't been loaded yet, it skips and records `skipped_no_balance` in `sync_state`.
+- **Scheduled (cron):** Supabase runs this daily at 8:30am Sydney time. If today's bank balance hasn't been loaded yet, it skips and records `skipped_no_balance` in `sync_state`.
 - **Manual (HTTP POST):** The frontend Refresh button calls `POST /functions/v1/bc-sync?forced=true` — skips the bank balance check and syncs immediately.
 
 ## Environment variables
@@ -39,13 +39,17 @@ In Supabase Dashboard → **Database → Extensions** — enable `pg_cron`, then
 ```sql
 select cron.schedule(
   'bc-sync-daily',
-  '30 22 * * 1-5',   -- 8:30am AEST (UTC+10) Mon–Fri
+  '30 22 * * 1-5',   -- 8:30am AEST in winter; use a second DST schedule for AEDT
   $$
   select net.http_post(
     url := current_setting('app.supabase_url') || '/functions/v1/bc-sync',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || current_setting('app.supabase_anon_key')
+      -- Must be the SERVICE ROLE key (store it in Supabase Vault, never in
+      -- this file). The function now rejects the anon key: an anon JWT is not
+      -- an identity, and only the service role or an approved signed-in user
+      -- may trigger a sync.
+      'Authorization', 'Bearer ' || current_setting('app.supabase_service_role_key')
     ),
     body := '{}'::jsonb
   );
@@ -53,15 +57,32 @@ select cron.schedule(
 );
 ```
 
+`pg_cron` uses UTC and does not apply the `Australia/Sydney` daylight-saving
+rules. Keep the weekday schedule at the agreed UTC time for now, or add the
+corresponding AEDT schedule (`30 21 * * 1-5`) during daylight-saving months.
+Do not run both schedules at the same time.
+
 Or use the simpler Supabase Scheduled Functions UI (Dashboard → Edge Functions → your function → Schedule).
 
 ## Manual refresh from frontend
 
 The frontend's Refresh button should call:
 
+The frontend uses `supabase.functions.invoke("bc-sync", { body: { forced: true } })`
+(see `syncBusinessCentral()` in `src/lib/supabase.ts`), which sends the
+**current user session access token** — not the anon key.
+
 ```
-POST https://<project>.supabase.co/functions/v1/bc-sync?forced=true
-Authorization: Bearer <anon key>
+POST https://<project>.supabase.co/functions/v1/bc-sync
+Authorization: Bearer <user session access token | service role key>
+Body: {"forced": true}
 ```
 
-The Edge Function is deployed publicly but protected by Supabase's built-in JWT verification.
+Authorisation model (JWT verification stays **enabled**):
+
+| Caller | Accepted? |
+|---|---|
+| Service role key (cron/server) | yes |
+| Signed-in user with `user_access.status = 'approved'` | yes |
+| Signed-in but pending/revoked user | no — 403 |
+| Anon/publishable key | no — 401 |

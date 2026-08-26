@@ -381,7 +381,7 @@ export function VariancePage() {
 
   async function handleSave() {
     const amount = parseFloat(dialog.predictedBalance.replace(/[$,\s]/g, ""));
-    if (isNaN(amount) || dialog.predictedBalance === "") {
+    if (Number.isNaN(amount) || dialog.predictedBalance === "") {
       toast.error("Please enter a predicted balance.");
       return;
     }
