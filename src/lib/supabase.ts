@@ -125,9 +125,7 @@ export async function getAllEntries(): Promise<DbCashflowEntry[]> {
 }
 
 export async function getAllOverrides(): Promise<DbDateOverride[]> {
-  const { data, error } = await supabase
-    .from("date_overrides")
-    .select("*");
+  const { data, error } = await supabase.from("date_overrides").select("*");
   if (error) throw error;
   return data ?? [];
 }
@@ -170,7 +168,9 @@ export async function getSyncState(): Promise<DbSyncState | null> {
   return data ?? null;
 }
 
-export async function getAllManualRecurring(): Promise<DbManualRecurringEntry[]> {
+export async function getAllManualRecurring(): Promise<
+  DbManualRecurringEntry[]
+> {
   const { data, error } = await supabase
     .from("manual_recurring_entries")
     .select("*")
@@ -191,7 +191,9 @@ export async function getAllNotes(): Promise<DbNote[]> {
 export async function listSnapshots(): Promise<Omit<DbSnapshot, "entries">[]> {
   const { data, error } = await supabase
     .from("snapshots")
-    .select("id,label,trigger,created_at,entry_count,total_inflow,total_outflow,opening_balance")
+    .select(
+      "id,label,trigger,created_at,entry_count,total_inflow,total_outflow,opening_balance",
+    )
     .order("created_at", { ascending: false });
   if (error) throw error;
   return data ?? [];
@@ -207,7 +209,9 @@ export async function getSnapshot(id: string): Promise<DbSnapshot | null> {
   return data ?? null;
 }
 
-export async function getVarianceForecastsByType(type: string): Promise<DbVarianceForecast[]> {
+export async function getVarianceForecastsByType(
+  type: string,
+): Promise<DbVarianceForecast[]> {
   const { data, error } = await supabase
     .from("variance_forecasts")
     .select("*")
@@ -246,19 +250,17 @@ export async function setDateOverride(params: {
       .eq("id", existing.data.id);
     if (error) throw error;
   } else {
-    const { error } = await supabase
-      .from("date_overrides")
-      .insert({
-        id: crypto.randomUUID(),
-        entry_key: params.entryKey,
-        original_date: params.originalDate,
-        override_date: params.overrideDate,
-        amount_override: null,
-        note: params.note ?? null,
-        overridden_at: now,
-        overridden_by: params.userEmail ?? null,
-        created_at: now,
-      });
+    const { error } = await supabase.from("date_overrides").insert({
+      id: crypto.randomUUID(),
+      entry_key: params.entryKey,
+      original_date: params.originalDate,
+      override_date: params.overrideDate,
+      amount_override: null,
+      note: params.note ?? null,
+      overridden_at: now,
+      overridden_by: params.userEmail ?? null,
+      created_at: now,
+    });
     if (error) throw error;
   }
 }
@@ -287,19 +289,17 @@ export async function setAmountOverride(params: {
       .eq("id", existing.data.id);
     if (error) throw error;
   } else {
-    const { error } = await supabase
-      .from("date_overrides")
-      .insert({
-        id: crypto.randomUUID(),
-        entry_key: params.entryKey,
-        original_date: params.originalDate,
-        override_date: params.originalDate,
-        amount_override: params.amountOverride,
-        note: null,
-        overridden_at: now,
-        overridden_by: params.userEmail ?? null,
-        created_at: now,
-      });
+    const { error } = await supabase.from("date_overrides").insert({
+      id: crypto.randomUUID(),
+      entry_key: params.entryKey,
+      original_date: params.originalDate,
+      override_date: params.originalDate,
+      amount_override: params.amountOverride,
+      note: null,
+      overridden_at: now,
+      overridden_by: params.userEmail ?? null,
+      created_at: now,
+    });
     if (error) throw error;
   }
 }
@@ -325,15 +325,16 @@ export async function permanentlyDeleteEntry(params: {
   userEmail?: string;
 }): Promise<void> {
   const now = Date.now();
-  const { error } = await supabase
-    .from("deleted_entries")
-    .upsert({
+  const { error } = await supabase.from("deleted_entries").upsert(
+    {
       id: crypto.randomUUID(),
       entry_key: params.entryKey,
       deleted_at: now,
       deleted_by: params.userEmail ?? null,
       created_at: now,
-    }, { onConflict: "entry_key" });
+    },
+    { onConflict: "entry_key" },
+  );
   if (error) throw error;
 }
 
@@ -346,20 +347,92 @@ export async function manualSetOpeningBalance(params: {
 }): Promise<void> {
   const total = params.businessAccount + params.saverAccount + params.debitCard;
   const now = Date.now();
-  const { error } = await supabase
+  // Keep the existing send marker and audit metadata when editing a balance.
+  // A later edit must not make a successfully-sent day's email appear unsent.
+  const { data: existing, error: readError } = await supabase
     .from("opening_balance")
-    .upsert({
-      id: crypto.randomUUID(),
+    .select("id,email_sent_at,projected_total,created_at")
+    .eq("date", params.date)
+    .maybeSingle();
+  if (readError) throw readError;
+  const { error } = await supabase.from("opening_balance").upsert(
+    {
+      id: existing?.id ?? crypto.randomUUID(),
       date: params.date,
       business_account: params.businessAccount,
       saver_account: params.saverAccount,
       debit_card: params.debitCard,
       total,
       fetched_at: now,
+      ...(existing
+        ? {
+            email_sent_at: existing.email_sent_at,
+            projected_total: existing.projected_total,
+          }
+        : {}),
       note: params.note ?? null,
-      created_at: now,
-    }, { onConflict: "date" });
+      created_at: existing?.created_at ?? now,
+    },
+    { onConflict: "date" },
+  );
   if (error) throw error;
+}
+
+export interface BcSyncResult {
+  success: boolean;
+  count?: number;
+  skipped?: boolean;
+  reason?: string;
+  error?: string;
+}
+
+/**
+ * Trigger the bc-sync Edge Function.
+ *
+ * Uses supabase.functions.invoke so the *current session access token* is sent
+ * as the Authorization bearer (the anon key must never be used as the caller
+ * identity — the function authorises approved users only).
+ */
+export async function syncBusinessCentral(options?: {
+  forced?: boolean;
+}): Promise<BcSyncResult> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new Error("You must be signed in to run a Business Central sync");
+  }
+  const { data, error } = await supabase.functions.invoke<BcSyncResult>(
+    "bc-sync",
+    { body: { forced: options?.forced === true } },
+  );
+  if (error) throw error;
+  if (!data?.success) throw new Error(data?.error ?? "Sync failed");
+  return data;
+}
+
+export interface BankEmailResult {
+  success: boolean;
+  mode: "test" | "production";
+  emailId?: string;
+  recipient?: string;
+  skipped?: boolean;
+  reason?: string;
+  error?: string;
+}
+
+/** Invoke the server-side Resend sender. The API key never reaches the browser. */
+export async function sendBankBalanceEmail(options?: {
+  test?: boolean;
+}): Promise<BankEmailResult> {
+  const { data, error } = await supabase.functions.invoke("send-bank-email", {
+    body: { test: options?.test === true },
+  });
+  if (error) throw error;
+  if (!data?.success && !data?.skipped) {
+    throw new Error(data?.error ?? "Bank balance email failed");
+  }
+  return data as BankEmailResult;
 }
 
 export async function createManualRecurring(params: {
@@ -371,19 +444,17 @@ export async function createManualRecurring(params: {
   endDate?: string;
 }): Promise<void> {
   const now = Date.now();
-  const { error } = await supabase
-    .from("manual_recurring_entries")
-    .insert({
-      id: crypto.randomUUID(),
-      description: params.description,
-      category: params.category,
-      amount_inc_gst: params.amountIncGst,
-      start_date: params.startDate,
-      recurrence: params.recurrence,
-      end_date: params.endDate ?? null,
-      created_at: now,
-      updated_at: now,
-    });
+  const { error } = await supabase.from("manual_recurring_entries").insert({
+    id: crypto.randomUUID(),
+    description: params.description,
+    category: params.category,
+    amount_inc_gst: params.amountIncGst,
+    start_date: params.startDate,
+    recurrence: params.recurrence,
+    end_date: params.endDate ?? null,
+    created_at: now,
+    updated_at: now,
+  });
   if (error) throw error;
 }
 
@@ -425,20 +496,21 @@ export async function addNote(params: {
   userEmail?: string;
 }): Promise<void> {
   const now = Date.now();
-  const { error } = await supabase
-    .from("notes")
-    .insert({
-      id: crypto.randomUUID(),
-      date: params.date,
-      content: params.content,
-      created_at: now,
-      updated_at: now,
-      created_by: params.userEmail ?? null,
-    });
+  const { error } = await supabase.from("notes").insert({
+    id: crypto.randomUUID(),
+    date: params.date,
+    content: params.content,
+    created_at: now,
+    updated_at: now,
+    created_by: params.userEmail ?? null,
+  });
   if (error) throw error;
 }
 
-export async function updateNote(params: { id: string; content: string }): Promise<void> {
+export async function updateNote(params: {
+  id: string;
+  content: string;
+}): Promise<void> {
   const { error } = await supabase
     .from("notes")
     .update({ content: params.content, updated_at: Date.now() })
@@ -447,10 +519,7 @@ export async function updateNote(params: { id: string; content: string }): Promi
 }
 
 export async function deleteNote(id: string): Promise<void> {
-  const { error } = await supabase
-    .from("notes")
-    .delete()
-    .eq("id", id);
+  const { error } = await supabase.from("notes").delete().eq("id", id);
   if (error) throw error;
 }
 
@@ -464,9 +533,8 @@ export async function upsertVarianceForecast(params: {
   userEmail?: string;
 }): Promise<void> {
   const now = Date.now();
-  const { error } = await supabase
-    .from("variance_forecasts")
-    .upsert({
+  const { error } = await supabase.from("variance_forecasts").upsert(
+    {
       id: crypto.randomUUID(),
       type: params.type,
       period_key: params.periodKey,
@@ -477,7 +545,9 @@ export async function upsertVarianceForecast(params: {
       created_at: now,
       updated_at: now,
       created_by: params.userEmail ?? null,
-    }, { onConflict: "type,period_key" });
+    },
+    { onConflict: "type,period_key" },
+  );
   if (error) throw error;
 }
 
@@ -514,33 +584,32 @@ export async function saveSnapshot(params: {
       return { ...e, effectiveDate: date, effectiveAmount: amount };
     });
 
-  const { error } = await supabase
-    .from("snapshots")
-    .insert({
-      id: crypto.randomUUID(),
-      label: params.label,
-      trigger: params.trigger,
-      created_at: now,
-      entry_count: snapshotEntries.length,
-      total_inflow: totalInflow,
-      total_outflow: totalOutflow,
-      opening_balance: params.openingBalance,
-      entries: snapshotEntries,
-    });
+  const { error } = await supabase.from("snapshots").insert({
+    id: crypto.randomUUID(),
+    label: params.label,
+    trigger: params.trigger,
+    created_at: now,
+    entry_count: snapshotEntries.length,
+    total_inflow: totalInflow,
+    total_outflow: totalOutflow,
+    opening_balance: params.openingBalance,
+    entries: snapshotEntries,
+  });
   if (error) throw error;
 }
 
 export async function deleteSnapshot(id: string): Promise<void> {
-  const { error } = await supabase
-    .from("snapshots")
-    .delete()
-    .eq("id", id);
+  const { error } = await supabase.from("snapshots").delete().eq("id", id);
   if (error) throw error;
 }
 
 // ─── Adapters: Supabase snake_case → camelCase for cashflow lib ───────────────
 
-import type { CashflowEntry, DateOverride, ManualRecurringEntry } from "./cashflow";
+import type {
+  CashflowEntry,
+  DateOverride,
+  ManualRecurringEntry,
+} from "./cashflow";
 
 export function toEntry(e: DbCashflowEntry): CashflowEntry {
   return {

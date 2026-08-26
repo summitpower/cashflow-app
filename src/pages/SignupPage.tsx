@@ -13,13 +13,15 @@ export function SignupPage() {
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center space-y-2">
           <div className="mx-auto size-12 rounded-xl bg-primary flex items-center justify-center mb-4">
-            <span className="text-primary-foreground font-bold text-lg">M</span>
+            <span className="text-primary-foreground font-bold text-lg">
+              SP
+            </span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight">
             Create an account
           </h1>
           <p className="text-muted-foreground text-sm">
-            Get started with your free account
+            Request access to the Summit Power cash flow dashboard
           </p>
         </div>
 

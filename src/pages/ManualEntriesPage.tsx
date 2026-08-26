@@ -241,12 +241,12 @@ function Section({ title, entries, onEdit, onDelete }: {
                   {cat?.flow === "out" ? "−" : "+"}{fmtAmount(entry.amount_inc_gst)}
                 </td>
                 <td className="px-4 py-2.5 text-muted-foreground">
-                  {new Date(entry.start_date + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}
+                  {new Date(`${entry.start_date}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}
                 </td>
                 <td className="px-4 py-2.5"><Badge variant="outline" className="text-xs">{RECURRENCE_LABELS[entry.recurrence as Recurrence] ?? entry.recurrence}</Badge></td>
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">
                   {entry.end_date
-                    ? new Date(entry.end_date + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })
+                    ? new Date(`${entry.end_date}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })
                     : <span className="italic">90-day horizon</span>}
                 </td>
                 <td className="px-4 py-2.5">

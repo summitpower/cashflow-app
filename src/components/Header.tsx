@@ -1,7 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
-import { APP_NAME } from "@/lib/constants";
 import { useAuth } from "@/contexts/AuthContext";
+import { APP_NAME } from "@/lib/constants";
 import { Button } from "./ui/button";
 
 export function Header() {
@@ -21,7 +21,7 @@ export function Header() {
           >
             <div className="size-8 rounded-lg bg-primary flex items-center justify-center">
               <span className="text-primary-foreground font-bold text-sm">
-                M
+                SP
               </span>
             </div>
             <span className="hidden sm:inline">{APP_NAME}</span>
